@@ -204,7 +204,8 @@ jobs:
           grep -q 'git merge-base --is-ancestor' "$WORKFLOW"
           grep -q 'build-release-artifact.py' "$WORKFLOW"
           grep -q 'OVERALL_VERIFY=PASS' "$WORKFLOW"
-          grep -q 'sha256sum -c.*submissions.sha256' "$WORKFLOW"
+          grep -q '/mounts/\$directory' "$WORKFLOW"
+          grep -q 'sha256sum --quiet -c' "$WORKFLOW"
           grep -q 'retention-days: 90' "$WORKFLOW"
           grep -q 'Public production smoke tests' "$WORKFLOW"
           grep -q -- '--clean false' "$WORKFLOW"
@@ -244,59 +245,50 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_BDFA041E98CB4199B60D5D7655791CD6 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_BD3F45D129824F03AABB4458EF0C5F5C }}
 
-      - name: Verify production backup and mutable manifests
+      - name: Verify production backup and mounted data
         shell: bash
         env:
           BACKUP_ROOT: ${{ inputs.backup_root }}
         run: |
           set -euo pipefail
-          REMOTE_COMMAND="test -f '$BACKUP_ROOT/verification-report.txt' \
-            && grep -qx 'OVERALL_VERIFY=PASS' '$BACKUP_ROOT/verification-report.txt' \
-            && test -f '$BACKUP_ROOT/manifests/submissions.sha256' \
-            && test -f '$BACKUP_ROOT/manifests/portal-data.sha256' \
-            && test -f '$BACKUP_ROOT/manifests/portal-uploads.sha256' \
-            && cd /home/site/wwwroot/submissions \
-            && sha256sum -c '$BACKUP_ROOT/manifests/submissions.sha256' \
-            && cd /home/site/wwwroot/portal-data \
-            && sha256sum -c '$BACKUP_ROOT/manifests/portal-data.sha256' \
-            && cd /home/site/wwwroot/portal-uploads \
-            && sha256sum -c '$BACKUP_ROOT/manifests/portal-uploads.sha256' \
-            && echo RELEASE_BACKUP_VERIFIED"
-          {
-            sleep 12
-            printf '\n'
-            sleep 1
-            printf '%s\n' "$REMOTE_COMMAND"
-            sleep 2
-            printf 'exit\n'
-          } | timeout 90 az webapp ssh \
-                --resource-group "$RESOURCE_GROUP" \
-                --name "$APP_NAME" | tee backup-verification.log
-          grep -q 'RELEASE_BACKUP_VERIFIED' backup-verification.log
-
-      - name: Capture exact mutable production inventory
-        shell: bash
-        run: |
+          cat > "$RUNNER_TEMP/verify-yuva-data.sh" <<'VERIFY'
           set -euo pipefail
-          REMOTE_COMMAND="cd /home/site/wwwroot \
-            && echo MUTABLE_INVENTORY_BEGIN \
-            && for directory in portal-data portal-uploads submissions; do \
-                 find \"\$directory\" -type f -print0 | sort -z | xargs -0 -r sha256sum; \
-               done \
-            && echo MUTABLE_INVENTORY_END"
-          {
-            sleep 12
-            printf '\n'
-            sleep 1
-            printf '%s\n' "$REMOTE_COMMAND"
-            sleep 2
-            printf 'exit\n'
-          } | timeout 90 az webapp ssh \
-                --resource-group "$RESOURCE_GROUP" \
-                --name "$APP_NAME" | tee mutable-before.log
-          sed -n '/^MUTABLE_INVENTORY_BEGIN$/,/^MUTABLE_INVENTORY_END$/p' \
-            mutable-before.log > mutable-before.sha256
-          test -s mutable-before.sha256
+          root="$1"
+          grep -qx 'OVERALL_VERIFY=PASS' "$root/verification-report.txt"
+          (cd "$root" && sha256sum --quiet -c manifests/backup-artifacts.sha256)
+          for directory in portal-data portal-uploads submissions; do
+            (
+              cd "/mounts/$directory"
+              sha256sum --quiet -c "$root/manifests/$directory.sha256" 2>/dev/null
+              find . -type f -print0 | sort -z | xargs -0 -r sha256sum | cmp -s "$root/manifests/$directory.sha256" -
+            )
+          done
+          echo MOUNTED_DATA_VERIFIED
+          VERIFY
+          cat > "$RUNNER_TEMP/run-yuva-kudu-check.sh" <<'CHECK'
+          set -euo pipefail
+          root="$1"
+          script="$2"
+          [[ "$root" =~ ^/home/data/yuva-release-1\.0\.1-[0-9]{8}T[0-9]{6}Z$ ]]
+          scm="$(az webapp show -g "$RESOURCE_GROUP" -n "$APP_NAME" -o json |
+            jq -er '[.enabledHostNames[] | select(contains(".scm."))] | if length == 1 then .[0] else error("SCM host missing") end')"
+          [[ "$scm" =~ ^yuvaclub-[a-z0-9]+\.scm\.eastus-01\.azurewebsites\.net$ ]]
+          token="$(az account get-access-token --resource https://management.azure.com/ --query accessToken -o tsv)"
+          echo "::add-mask::$token"
+          encoded="$(base64 -w 0 "$script")"
+          command="/bin/bash -c \"printf %s $encoded | base64 -d | /bin/bash -s -- $root\""
+          request="$(jq -cn --arg command "$command" '{command:$command,dir:"/home"}')"
+          response="$(curl --fail --silent --show-error --max-time 120 \
+            --header "Authorization: Bearer $token" --header 'Content-Type: application/json' \
+            --data "$request" "https://$scm/api/command")"
+          if ! jq -e '.ExitCode == 0 and (.Output | contains("MOUNTED_DATA_VERIFIED"))' <<<"$response" >/dev/null; then
+            echo 'Mounted data verification failed. Inspect the private Azure recovery records.' >&2
+            exit 1
+          fi
+          echo MOUNTED_DATA_VERIFIED
+          CHECK
+          bash "$RUNNER_TEMP/run-yuva-kudu-check.sh" "$BACKUP_ROOT" "$RUNNER_TEMP/verify-yuva-data.sh" |
+            tee backup-verification.log
 
       - name: Deploy without cleaning persistent wwwroot content
         shell: bash
@@ -312,55 +304,14 @@ jobs:
             --track-status true \
             --timeout 600000
 
-      - name: Verify mutable production records
+      - name: Verify mounted data after deployment
         shell: bash
         env:
           BACKUP_ROOT: ${{ inputs.backup_root }}
         run: |
           set -euo pipefail
-          REMOTE_COMMAND="cd /home/site/wwwroot/submissions \
-            && sha256sum -c '$BACKUP_ROOT/manifests/submissions.sha256' \
-            && cd /home/site/wwwroot/portal-data \
-            && sha256sum -c '$BACKUP_ROOT/manifests/portal-data.sha256' \
-            && cd /home/site/wwwroot/portal-uploads \
-            && sha256sum -c '$BACKUP_ROOT/manifests/portal-uploads.sha256' \
-            && echo MUTABLE_RECORDS_VERIFIED"
-          {
-            sleep 12
-            printf '\n'
-            sleep 1
-            printf '%s\n' "$REMOTE_COMMAND"
-            sleep 3
-            printf 'exit\n'
-          } | timeout 120 az webapp ssh \
-                --resource-group "$RESOURCE_GROUP" \
-                --name "$APP_NAME" | tee mutable-verification.log
-          grep -q 'MUTABLE_RECORDS_VERIFIED' mutable-verification.log
-
-      - name: Compare exact mutable production inventory
-        shell: bash
-        run: |
-          set -euo pipefail
-          REMOTE_COMMAND="cd /home/site/wwwroot \
-            && echo MUTABLE_INVENTORY_BEGIN \
-            && for directory in portal-data portal-uploads submissions; do \
-                 find \"\$directory\" -type f -print0 | sort -z | xargs -0 -r sha256sum; \
-               done \
-            && echo MUTABLE_INVENTORY_END"
-          {
-            sleep 12
-            printf '\n'
-            sleep 1
-            printf '%s\n' "$REMOTE_COMMAND"
-            sleep 2
-            printf 'exit\n'
-          } | timeout 90 az webapp ssh \
-                --resource-group "$RESOURCE_GROUP" \
-                --name "$APP_NAME" | tee mutable-after.log
-          sed -n '/^MUTABLE_INVENTORY_BEGIN$/,/^MUTABLE_INVENTORY_END$/p' \
-            mutable-after.log > mutable-after.sha256
-          cmp mutable-before.sha256 mutable-after.sha256
-          echo MUTABLE_INVENTORY_EXACT_MATCH
+          bash "$RUNNER_TEMP/run-yuva-kudu-check.sh" "$BACKUP_ROOT" "$RUNNER_TEMP/verify-yuva-data.sh" |
+            tee mutable-verification.log
 
       - name: Public production smoke tests
         shell: bash
