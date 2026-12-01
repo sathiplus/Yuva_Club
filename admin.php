@@ -221,6 +221,8 @@ portal_header('Master Admin', false, ['assets/master-admin.css?v=1']);
       <div class="form-status success">Admin login updated.</div>
     <?php elseif ($status === 'password-error'): ?>
       <div class="form-status error">Admin login was not updated. Check current login, new email, and matching password fields.</div>
+    <?php elseif ($status === 'ai-paused'): ?>
+      <div class="form-status" role="status">New AI coaching reviews are temporarily unavailable.</div>
     <?php elseif ($status === 'ai-reviewed'): ?>
       <div class="form-status success">AI Coach draft review created. Please review and apply it before it becomes official.</div>
     <?php elseif ($status === 'ai-draft-saved'): ?>
@@ -717,11 +719,13 @@ portal_header('Master Admin', false, ['assets/master-admin.css?v=1']);
                 </td>
                 <td>
                   <?php if ($selection && $research): ?>
+                    <?php if (!yuva_maintenance_mode()): ?>
                     <form action="admin-ai-review.php" method="post">
                       <?php echo csrf_field(); ?>
                       <input type="hidden" name="student_id" value="<?php echo e($studentId); ?>">
                       <button class="button ghost" type="submit">Run AI Coach Review</button>
                     </form>
+                    <?php endif; ?>
                     <?php if ($aiDraft && ($aiReview['status'] ?? '') === 'Draft'): ?>
                       <form action="admin-ai-save-draft.php" method="post" class="form-card">
                         <?php echo csrf_field(); ?>
@@ -766,7 +770,7 @@ portal_header('Master Admin', false, ['assets/master-admin.css?v=1']);
       <tr><td><strong><?php echo e(student_display_name($deliveryStudent)); ?></strong><br><?php echo e((string)$deliveryStudentId); ?></td>
       <td><?php echo $mediaActive?e((string)($media['original_filename']??'Recording')):'No active recording.'; ?><?php if($mediaActive): ?><br><?php echo e((string)($media['mime_type']??'')); ?> · <?php echo e(number_format(((int)($media['size_bytes']??0))/1048576,2)); ?> MiB<?php endif; ?></td>
       <td><?php if($delivery): ?><strong><?php echo e((string)($delivery['status']??'')); ?></strong><br><?php echo e((string)($delivery['transcription_model']??'')); ?> · <?php echo e((string)($delivery['media_duration_seconds']??'')); ?> seconds<?php if($coaching): ?><br>Delivery score: <?php echo e((string)($coaching['overall_delivery_score']??'')); ?> · Tokens: <?php echo e((string)($coaching['suggested_tokens']??0)); ?><?php endif; ?><?php else: ?>No delivery review yet.<?php endif; ?></td>
-      <td><?php if($mediaActive): ?><form action="admin-delivery-review.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="student_id" value="<?php echo e((string)$deliveryStudentId); ?>"><button class="button ghost" type="submit">Run Delivery Review</button></form><?php endif; ?>
+      <td><?php if($mediaActive && !yuva_maintenance_mode()): ?><form action="admin-delivery-review.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="student_id" value="<?php echo e((string)$deliveryStudentId); ?>"><button class="button ghost" type="submit">Run Delivery Review</button></form><?php endif; ?>
       <?php if($coaching&&($delivery['status']??'')==='Draft'): ?><form action="admin-delivery-save-draft.php" method="post" class="form-card"><?php echo csrf_field(); ?><input type="hidden" name="student_id" value="<?php echo e((string)$deliveryStudentId); ?>"><input type="hidden" name="version" value="<?php echo e((string)($delivery['version']??'')); ?>">
       <?php foreach(['summary','pacing_feedback','pause_feedback','clarity_feedback','filler_word_feedback','visual_feedback','recommended_next_step','admin_notes'] as $field): ?><label><?php echo e(ucwords(str_replace('_',' ',$field))); ?><textarea name="<?php echo e($field); ?>" required maxlength="2400"><?php echo e((string)($coaching[$field]??'')); ?></textarea></label><?php endforeach; ?>
       <?php foreach(['strengths','improvements','pronunciation_practice','emphasis_opportunities'] as $field): ?><label><?php echo e(ucwords(str_replace('_',' ',$field))); ?>, one per line<textarea name="<?php echo e($field); ?>" maxlength="6000"><?php echo e(implode("\n",$coaching[$field]??[])); ?></textarea></label><?php endforeach; ?>

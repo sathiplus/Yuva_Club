@@ -3247,6 +3247,10 @@ function with_ai_apply_lock(callable $callback): mixed {
 }
 
 function openai_api_key(): string {
+    if (yuva_maintenance_mode()) {
+        return '';
+    }
+
     $key = trim((string) (getenv('OPENAI_API_KEY') ?: ($_SERVER['OPENAI_API_KEY'] ?? '')));
     if ($key !== '') {
         return $key;

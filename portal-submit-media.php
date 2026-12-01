@@ -4,6 +4,9 @@ $student=require_student();
 $studentId=normalize_yuva_id((string)$student['Yuva Club ID']);
 if(!ai_mentor_feature_enabled('media_analysis_enabled')){http_response_code(404);exit('Not available.');}
 if($_SERVER['REQUEST_METHOD']!=='POST'||!verify_csrf_token($_POST['csrf_token']??null)){redirect_to('portal.php?status=security-error#app-present');}
+if (yuva_maintenance_mode()) {
+    redirect_to('portal.php?view=ai-mentor#app-ai-coach');
+}
 if(($_POST['media_ai_acknowledgement']??'')!=='yes'||($_POST['consent_version']??'')!==\YuvaClub\Delivery\MediaConsentService::VERSION){redirect_to('portal.php?status=media-consent-required#app-present');}
 try{$mediaConsent=media_consent_service()->acknowledgeStudent($studentId);}catch(Throwable){redirect_to('portal.php?status=media-consent-unavailable#app-present');}
 if(!($mediaConsent['ready']??false)){redirect_to('portal.php?status=media-parent-consent-required#app-present');}

@@ -2,6 +2,9 @@
 require __DIR__ . '/portal-lib.php';
 require_once __DIR__ . '/backend/repositories.php';
 $admin = require_admin_post([YUVA_ROLE_MASTER_ADMIN]);
+if (yuva_maintenance_mode()) {
+    redirect_to('admin.php?status=ai-paused');
+}
 
 $studentId = normalize_yuva_id($_POST['student_id'] ?? '');
 $student = $studentId !== '' ? find_student($studentId) : null;

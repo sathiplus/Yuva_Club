@@ -24,18 +24,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($error === '') {
         try {
             $requestId = persist_demo_request($values, $network);
-            $adminMessage = "New School or Organization Demo Request\n\nRequest ID: {$requestId}\n"
-                . "Organization: {$values['organization_name']}\nOrganization Type: {$values['organization_type']}\n"
-                . "Contact: {$values['contact_name']}\nEmail: {$values['email']}\nPhone: {$values['phone']}\n"
-                . "City / State: {$values['city_state']}\nApproximate Students: {$values['student_count']}\n"
-                . "Student Age Range: {$values['student_age_range']}\nProgram Interest: {$values['program_interest']}\n"
-                . "Preferred Contact Time: {$values['preferred_contact_time']}\nMessage: {$values['message']}\n";
-            $adminSent = send_yuva_email(demo_request_notification_email(),
-                'New YUVA Club Demo Request: ' . $requestId, $adminMessage, $values['email']);
-            $confirmationSent = send_yuva_email($values['email'], 'We received your YUVA Club demo request',
-                "Hello {$values['contact_name']},\n\nThank you for your interest in bringing YUVA Club to {$values['organization_name']}. We received your request ({$requestId}) and will review the submitted information.\n\nNo organization account or access has been created. If the request is approved, you will receive a separate secure invitation to activate the Organization Admin account and create your password.\n\nYUVA Club");
-            if (!$adminSent || !$confirmationSent) {
-                error_log('YUVA demo request email delivery incomplete for request ' . $requestId);
+            if (!yuva_maintenance_mode()) {
+                $adminMessage = "New School or Organization Demo Request\n\nRequest ID: {$requestId}\n"
+                    . "Organization: {$values['organization_name']}\nOrganization Type: {$values['organization_type']}\n"
+                    . "Contact: {$values['contact_name']}\nEmail: {$values['email']}\nPhone: {$values['phone']}\n"
+                    . "City / State: {$values['city_state']}\nApproximate Students: {$values['student_count']}\n"
+                    . "Student Age Range: {$values['student_age_range']}\nProgram Interest: {$values['program_interest']}\n"
+                    . "Preferred Contact Time: {$values['preferred_contact_time']}\nMessage: {$values['message']}\n";
+                $adminSent = send_yuva_email(demo_request_notification_email(),
+                    'New YUVA Club Demo Request: ' . $requestId, $adminMessage, $values['email']);
+                $confirmationSent = send_yuva_email($values['email'], 'We received your YUVA Club demo request',
+                    "Hello {$values['contact_name']},\n\nThank you for your interest in bringing YUVA Club to {$values['organization_name']}. We received your request ({$requestId}) and will review the submitted information.\n\nNo organization account or access has been created. If the request is approved, you will receive a separate secure invitation to activate the Organization Admin account and create your password.\n\nYUVA Club");
+                if (!$adminSent || !$confirmationSent) {
+                    error_log('YUVA demo request email delivery incomplete for request ' . $requestId);
+                }
             }
             unset($_SESSION['csrf_token']);
             redirect_to('demo-request.php?status=success&reference=' . rawurlencode($requestId));
@@ -54,7 +56,7 @@ portal_header('Request a School or Organization Demo', false, [
 <main id="main-content"><section class="band demo-request-page"><div class="form-shell">
   <div class="section-head"><p class="eyebrow">Schools and Organizations</p><h1>Request a YUVA Club Demo</h1><p>Tell us about your students and goals. A request does not create an account or provide access. Master Admin review and approval are required first.</p></div>
   <?php if ($status === 'success'): ?>
-    <div class="form-status success" role="status"><h2>Thank you. Your request was received.</h2><p>We sent a confirmation to the email provided. YUVA Club will review the request; if approved, the organization contact will receive a separate secure account-activation invitation.</p><?php if (!empty($_GET['reference'])): ?><p>Reference: <strong><?php echo e(clean_text((string) $_GET['reference'])); ?></strong></p><?php endif; ?></div>
+    <div class="form-status success" role="status"><h2>Thank you. Your request was received.</h2><p><?php if (!yuva_maintenance_mode()): ?>We sent a confirmation to the email provided. <?php endif; ?>YUVA Club will review the request. If approved, the organization contact will receive a secure account-activation invitation.</p><?php if (!empty($_GET['reference'])): ?><p>Reference: <strong><?php echo e(clean_text((string) $_GET['reference'])); ?></strong></p><?php endif; ?></div>
   <?php else: ?>
     <?php if ($error !== ''): ?><div class="form-status error" role="alert"><?php echo e($error); ?></div><?php endif; ?>
     <form class="form-card demo-request-form" method="post" action="demo-request.php">

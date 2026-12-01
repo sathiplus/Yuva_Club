@@ -426,7 +426,7 @@ if ($storedInDatabase && is_numeric($registrationId)) {
 }
 unset($_SESSION['beta_registration_started'], $_SESSION['beta_registration_funnel_id']);
 
-if ($notificationEmail !== '') {
+if ($notificationEmail !== '' && !yuva_maintenance_mode()) {
     $registrationReference = $storedInDatabase ? ($studentId . ' / Registration #' . (string) $registrationId) : $studentId;
     $subject = "New Yuva Club Registration: $registrationReference";
     $message = "New Yuva Club registration:\n\n"

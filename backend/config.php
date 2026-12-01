@@ -253,6 +253,10 @@ function app_config(): array {
     ];
 }
 
+function yuva_maintenance_mode(): bool {
+    return env_bool('YUVA_MAINTENANCE_MODE', false);
+}
+
 function app_environment(): string {
     return app_config()['app_env'];
 }

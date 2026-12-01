@@ -325,7 +325,7 @@ portal_header('Student Dashboard', true);
           <p><?php echo e($nextAction['body']); ?></p>
           <a class="button primary" href="<?php echo e($nextAction['href']); ?>"><?php echo e($nextAction['button']); ?></a>
         <?php endif; ?>
-        <a class="button ghost" href="portal.php?view=ai-mentor#app-ai-coach">Practice With AI</a>
+        <a class="button ghost" href="portal.php?view=ai-mentor#app-ai-coach"><?php echo yuva_maintenance_mode() ? 'View Mentor Guidance' : 'Practice With AI'; ?></a>
       </div>
 
       <div class="form-card home-card-wide home-growth-card">
@@ -629,7 +629,7 @@ portal_header('Student Dashboard', true);
       </section>
 
       <div class="present-future-heading present-card-wide"><p class="eyebrow">Coming to Presentation Center</p><h2>More ways to grow your voice</h2><p>These capabilities are planned for future YUVA Club updates.</p></div>
-      <?php if ($aiMentorMediaEnabled): ?>
+      <?php if ($aiMentorMediaEnabled && !yuva_maintenance_mode()): ?>
       <form class="present-card-wide studio-card" action="portal-submit-media.php" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="<?php echo e(csrf_token()); ?>">
         <input type="hidden" name="consent_version" value="<?php echo e((string)$mediaConsent['version']); ?>">
@@ -681,6 +681,10 @@ portal_header('Student Dashboard', true);
     </section>
     <?php endif; ?>
 
+    <?php if (yuva_maintenance_mode()): ?>
+      <p class="form-status" role="status">New AI coaching is temporarily unavailable. You can still read approved feedback.</p>
+    <?php endif; ?>
+
     <div class="ai-mentor-home-grid">
       <article class="ai-mentor-home-card ai-mentor-context-card">
         <p class="eyebrow"><?php echo $aiMentorHasActivePresentation ? 'Current Presentation' : 'Presentation Context'; ?></p>
@@ -706,6 +710,7 @@ portal_header('Student Dashboard', true);
         <?php endif; ?>
       </article>
 
+      <?php if (!yuva_maintenance_mode()): ?>
       <article class="ai-mentor-home-card ai-mentor-action-card">
         <div>
           <p class="eyebrow">Guided Practice</p>
@@ -724,6 +729,7 @@ portal_header('Student Dashboard', true);
               : 'Coach Me is coming in a future update.'; ?>
         </p>
       </article>
+      <?php endif; ?>
     </div>
 
     <article class="ai-submission-status ai-submission-status-<?php echo e($submissionPresentation['tone']); ?>" aria-labelledby="ai-submission-status-title">
@@ -1270,8 +1276,11 @@ portal_header('Student Dashboard', true);
     <?php if($competitionStudentNotice!==''): ?><div class="form-status success"><?php echo e($competitionStudentNotice); ?></div><?php endif; ?>
     <?php if($competitionStudentError!==''): ?><div class="form-status error" role="alert"><?php echo e($competitionStudentError); ?></div><?php endif; ?>
     <?php if($quickChallengeAttempt!==null): ?><article class="form-card" id="quick-challenge-attempt"><p class="eyebrow">Attempt <?php echo e((string)$quickChallengeAttempt['attempt_number']); ?> · Server timed</p><h3><?php echo e((string)$quickChallengeAttempt['prompt']); ?></h3><p>Preparation ends: <?php echo e((string)$quickChallengeAttempt['started_at']); ?><br>Response deadline: <?php echo e((string)$quickChallengeAttempt['response_deadline_at']); ?></p><form action="student-quick-challenge-submit.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="attempt_guid" value="<?php echo e((string)$quickChallengeAttempt['attempt_guid']); ?>"><input type="hidden" name="row_version" value="<?php echo e((string)$quickChallengeAttempt['row_version']); ?>"><label>Your response<textarea name="response_text" maxlength="12000" required></textarea></label><button class="button primary" type="submit">Submit Attempt</button></form></article><?php endif; ?>
-    <?php if($quickChallengeSubmittedAttempt!==''): ?><article class="form-card"><p class="eyebrow">AI Mentor Practice Coaching</p><h3>Analyze your locked attempt</h3><p>Your immutable submitted response will be evaluated once. Refreshing will not create another AI call.</p><form action="student-quick-challenge-analyze.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="attempt_guid" value="<?php echo e($quickChallengeSubmittedAttempt); ?>"><button class="button primary" type="submit">Analyze My Challenge</button></form></article><?php endif; ?>
+    <?php if($quickChallengeSubmittedAttempt!=='' && !yuva_maintenance_mode()): ?><article class="form-card"><p class="eyebrow">AI Mentor Practice Coaching</p><h3>Analyze your locked attempt</h3><p>Your immutable submitted response will be evaluated once. Refreshing will not create another AI call.</p><form action="student-quick-challenge-analyze.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="attempt_guid" value="<?php echo e($quickChallengeSubmittedAttempt); ?>"><button class="button primary" type="submit">Analyze My Challenge</button></form></article><?php endif; ?>
     <?php foreach($quickChallengeResults as$result): if(($result['status']??'')!=='Completed')continue; $gap=(int)$result['total_score']-(int)$result['benchmark_score']; ?><article class="form-card quick-challenge-result practice-result"><p class="eyebrow">AI Practice Score</p><p class="form-note">AI coaching score for practice. It is not an official competition score.</p><h3><?php echo e((string)$result['display_name']); ?></h3><p><strong><?php echo e((string)$result['total_score']); ?> / 100</strong> · Personal Best <?php echo e((string)($result['best_score']??$result['total_score'])); ?></p><p class="form-note">Your highest score on comparable practice challenges.</p><p><strong><?php echo e((string)$result['benchmark_label']); ?>: <?php echo e((string)$result['benchmark_score']); ?></strong><br><?php echo $gap>=0?'🏆 Benchmark Beaten':e((string)abs($gap)).' points to go'; ?></p><p class="form-note">A private target set by YUVA—not another student’s score.</p><?php foreach($result['components'] as$component): ?><p><?php echo e((string)$component['dimension']); ?> <strong><?php echo e((string)$component['score']); ?></strong></p><?php endforeach; ?><h4>What You Did Well</h4><ul><?php foreach(($result['coaching']['strengths']??[]) as$item): ?><li><?php echo e((string)$item); ?></li><?php endforeach; ?></ul><h4>Try Next</h4><ul><?php foreach(($result['coaching']['improvements']??[]) as$item): ?><li><?php echo e((string)$item); ?></li><?php endforeach; ?></ul><p><strong>Practice Mission:</strong> <?php echo e((string)($result['coaching']['practice_mission']??'')); ?></p></article><?php endforeach; ?>
+    <?php if (yuva_maintenance_mode() && $quickChallenges !== []): ?>
+      <p class="form-note">You can still submit Quick Challenges. New AI practice scores are temporarily unavailable.</p>
+    <?php endif; ?>
     <div class="three-grid">
     <?php foreach($quickChallenges as$challenge): ?><article class="form-card"><p class="eyebrow"><?php echo e((string)$challenge['experience_mode']); ?> · <?php echo e((string)$challenge['difficulty']); ?></p><h3><?php echo e((string)$challenge['title']); ?></h3><p><?php echo e((string)$challenge['description']); ?></p><p><strong>Prompt:</strong> <?php echo e((string)$challenge['prompt_text']); ?></p><p><?php echo e((string)$challenge['division_name']); ?> · Preparation <?php echo e((string)$challenge['preparation_seconds']); ?>s · Response <?php echo e((string)$challenge['response_seconds']); ?>s<br>Attempts: <?php echo e((string)($challenge['attempt_count']??0)); ?>/<?php echo e((string)$challenge['maximum_attempts']); ?> · Deadline <?php echo e((string)$challenge['submission_deadline']); ?> UTC</p><?php if($challenge['best_score']!==null): ?><p><strong>Personal best: <?php echo e((string)$challenge['best_score']); ?></strong><br><small>Score version <?php echo e((string)$challenge['score_version']); ?></small></p><?php endif; ?><?php if($challenge['status']==='Open'&&(int)($challenge['attempt_count']??0)<(int)$challenge['maximum_attempts']): ?><form action="student-quick-challenge-start.php" method="post"><?php echo csrf_field(); ?><input type="hidden" name="competition_guid" value="<?php echo e((string)$challenge['competition_guid']); ?>"><input type="hidden" name="competition_division_id" value="<?php echo e((string)$challenge['competition_division_id']); ?>"><button class="button primary" type="submit">Start Challenge</button></form><?php endif; ?></article><?php endforeach; ?>
     <?php if($quickChallenges===[]): ?><div class="form-card"><p>No Quick Challenges are available right now.</p></div><?php endif; ?>
